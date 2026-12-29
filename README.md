@@ -290,3 +290,8 @@ GitHub Actions workflow step:
     paths: tools/
     targets: openai-strict,gemini
 ```
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the 5-minute setup (Windows/macOS/Linux), module overview, and starter walkthrough, or browse open [`good first issue`](https://github.com/anjalisrgi/toolschema-doctor/labels/good%20first%20issue) tasks.
+

@@ -1,16 +1,26 @@
 ---
-name: Good first issue / enhancement
-about: Propose a new provider rule, schema normalizer transform, or corpus example
+name: Good first issue / test or rule addition
+about: Propose a beginner-friendly test case, diagnostic improvement, or doc example
 title: ""
 labels: ["good first issue", "help wanted"]
 ---
 
-## Goal
+## Problem
+Describe the missing test case, edge case, or contributor task.
 
-Describe the provider compatibility rule, normalization improvement, or benchmark corpus case to add.
+## Expected behaviour
+- Bullet 1
+- Bullet 2
+
+## Suggested files
+- `tests/...`
+- `src/toolschema_doctor/...` (if required)
 
 ## Acceptance criteria
+- Add regression tests or examples covering positive and negative controls (and `input` / `output` directions if applicable).
+- `ruff check src tests benchmarks` and `pytest -q` pass cleanly.
+- Zero external runtime dependencies (`pyproject.toml` `dependencies = []` unchanged).
+- Include a brief explanation of your changes in the pull request.
 
-- Zero external runtime dependencies (Python 3.10+ stdlib only)
-- Tests passing under `ruff check src tests` and `pytest -q`
-- Explicit negative control and `input` vs `output` direction test cases included
+## Getting started
+First-time contributors are welcome. Comment below if you would like to work on this issue — happy to help with setup and review!
