@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -60,11 +61,22 @@ def _format_text(report: AuditReport) -> str:
     return "\n".join(lines)
 
 
+def _source_file(source: str) -> str:
+    """Return the file part of a diagnostic source.
+
+    Sources may carry a trailing ``:<line>`` suffix (from Python AST
+    extraction). Only strip that suffix: splitting on the first colon
+    would truncate Windows drive-letter paths such as
+    ``C:\\repo\\tools.json:12`` to ``"C"``.
+    """
+    return re.sub(r":\d+$", "", source)
+
+
 def _format_github(report: AuditReport) -> str:
     lines: list[str] = []
     for diag in report.diagnostics:
         level = "error" if diag.severity == "error" else "warning"
-        source = diag.source.split(":")[0]
+        source = _source_file(diag.source)
         lines.append(
             f"::{level} file={source}::{diag.code} [{diag.target}] {diag.tool_name} "
             f"({diag.json_path}): {diag.message}"
