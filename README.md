@@ -187,9 +187,11 @@ python benchmarks/benchmark_suite.py
 
 ## Installation
 
-*(PyPI package name: `toolschema-doctor` via [publish.yml](.github/workflows/publish.yml))*
+```bash
+pip install toolschema-doctor
+```
 
-Install directly from GitHub:
+Or install directly from GitHub:
 
 ```bash
 pip install git+https://github.com/anjalisrgi/toolschema-doctor.git
