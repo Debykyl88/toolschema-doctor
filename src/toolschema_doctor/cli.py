@@ -11,6 +11,11 @@ from typing import Any
 from toolschema_doctor.checker import audit_tools
 from toolschema_doctor.diff import SchemaDiffReport, diff_tools
 from toolschema_doctor.loader import load_tools_from_paths
+from toolschema_doctor.migrate import (
+    analyze_migration,
+    format_migration_text,
+    render_migration_html,
+)
 from toolschema_doctor.models import (
     ALL_TARGETS,
     DEFAULT_MAX_TOOL_TOKENS,
@@ -182,10 +187,64 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_diff.add_argument("--strict", action="store_true", help="Treat warnings as failures.")
     p_diff.add_argument(
+        "--on-inconclusive",
+        choices=("warn", "pass", "fail"),
+        default="warn",
+        help="CI policy when TSD110 inconclusive changes appear ('fail' exits 3).",
+    )
+    p_diff.add_argument(
         "--format",
         choices=("text", "json", "github"),
         default="text",
         help="Output format.",
+    )
+
+    p_mig = sub.add_parser(
+        "migrate",
+        help="Analyze cross-provider schema migration readiness and replay historical calls.",
+    )
+    p_mig.add_argument(
+        "--from",
+        dest="from_provider",
+        required=True,
+        help="Source provider (openai, anthropic, gemini, mcp).",
+    )
+    p_mig.add_argument(
+        "--to",
+        dest="to_provider",
+        required=True,
+        help="Target provider (openai-strict, claude, gemini, mcp).",
+    )
+    p_mig.add_argument(
+        "--tools",
+        nargs="+",
+        required=True,
+        help="Tool schema file(s) or directories.",
+    )
+    p_mig.add_argument(
+        "--traces",
+        type=Path,
+        default=None,
+        help="Optional JSON file with historical tool calls.",
+    )
+    p_mig.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format.",
+    )
+    p_mig.add_argument(
+        "--html",
+        type=Path,
+        default=None,
+        help="Optional standalone HTML report output.",
+    )
+    p_mig.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=None,
+        help="Optional normalized target bundle output JSON.",
     )
 
     args = parser.parse_args(argv)
@@ -269,6 +328,54 @@ def main(argv: list[str] | None = None) -> int:
             print(_format_diff_github(diff_report))
         else:
             print(_format_diff_text(diff_report))
-        return diff_report.exit_code(strict=args.strict)
+        return diff_report.exit_code(strict=args.strict, on_inconclusive=args.on_inconclusive)
+
+    if args.command == "migrate":
+        tools, load_diags = load_tools_from_paths([Path(p) for p in args.tools])
+        for d in load_diags:
+            print(f"[ERROR] {d.source}: {d.message}", file=sys.stderr)
+        if load_diags:
+            return 2
+
+        traces_data = None
+        if args.traces is not None:
+            try:
+                raw_traces = json.loads(args.traces.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"error: failed to load traces: {exc}", file=sys.stderr)
+                return 2
+            traces_data = raw_traces.get("calls") if isinstance(raw_traces, dict) else raw_traces
+            if not isinstance(traces_data, list):
+                print(
+                    "error: --traces JSON must be a list of tool calls or {'calls': [...]}.",
+                    file=sys.stderr,
+                )
+                return 2
+
+        try:
+            mig_report = analyze_migration(
+                tools,
+                from_provider=args.from_provider,
+                to_provider=args.to_provider,
+                historical_calls=traces_data,
+            )
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+
+        if args.output is not None:
+            bundle = _export_normalized_bundle(
+                list(mig_report.normalized_tools),
+                mig_report.target_provider,
+            )
+            args.output.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
+        if args.html is not None:
+            args.html.write_text(render_migration_html(mig_report), encoding="utf-8")
+
+        if args.format == "json":
+            print(json.dumps(mig_report.to_dict(), indent=2))
+        else:
+            print(format_migration_text(mig_report))
+        return mig_report.exit_code
 
     return 2

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 from toolschema_doctor.budget import compute_tool_budget
@@ -12,6 +13,8 @@ from toolschema_doctor.models import ALL_TARGETS, ToolSpec
 
 ChangeSeverity = Literal["breaking", "warning", "info"]
 DiffDirection = Literal["input", "output"]
+OnInconclusivePolicy = Literal["warn", "pass", "fail"]
+_MISSING = object()
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,12 +62,25 @@ class SchemaDiffReport:
     def token_delta(self) -> int:
         return self.candidate_tokens - self.baseline_tokens
 
-    def exit_code(self, *, strict: bool = False) -> int:
-        """Return 1 when breaking changes exist (or warnings with strict=True)."""
+    def exit_code(
+        self,
+        *,
+        strict: bool = False,
+        on_inconclusive: OnInconclusivePolicy = "warn",
+    ) -> int:
+        """Return 0 (compatible), 1 (breaking / strict warning), or 3 (inconclusive)."""
         if self.breaking_count > 0:
             return 1
-        if strict and self.warning_count > 0:
-            return 1
+        if self.inconclusive_count > 0 and on_inconclusive == "fail":
+            return 3
+        if strict:
+            if on_inconclusive == "pass":
+                has_non_inconclusive_warning = any(
+                    c.severity == "warning" and c.code != "TSD110" for c in self.changes
+                )
+                return 1 if has_non_inconclusive_warning else 0
+            if self.warning_count > 0:
+                return 1
         return 0
 
     def to_dict(self) -> dict[str, Any]:
@@ -117,6 +133,22 @@ def _deref(
     return node, (), None
 
 
+def _infer_json_type(val: Any) -> str:
+    if isinstance(val, bool):
+        return "boolean"
+    if isinstance(val, int):
+        return "integer"
+    if isinstance(val, float):
+        return "number"
+    if isinstance(val, str):
+        return "string"
+    if isinstance(val, list):
+        return "array"
+    if isinstance(val, dict):
+        return "object"
+    return "null"
+
+
 def _extract_type_info(node: dict[str, Any]) -> tuple[set[str], bool]:
     """Return ``(primitive_types, is_unsupported_or_unknown)`` for a schema node."""
     if any(kw in node for kw in _UNSUPPORTED_COMBINATORS):
@@ -136,6 +168,8 @@ def _extract_type_info(node: dict[str, Any]) -> tuple[set[str], bool]:
                 return set(), True
             out.update(sub_types)
         return (out, False) if out else (set(), True)
+    if "const" in node:
+        return {_infer_json_type(node["const"])}, False
     return set(), False
 
 
@@ -346,6 +380,22 @@ def _check_enum_changes(
         )
 
 
+def _json_equal(a: Any, b: Any) -> bool:
+    """Compare two JSON values strictly distinguishing bool from int (True != 1)."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def _is_positive_number(val: Any) -> bool:
+    return isinstance(val, int | float) and not isinstance(val, bool) and val > 0
+
+
+def _is_exact_multiple(value: int | float, divisor: int | float) -> bool:
+    try:
+        return Decimal(str(value)) % Decimal(str(divisor)) == 0
+    except (InvalidOperation, ZeroDivisionError):
+        return False
+
+
 def _check_constraint_changes(
     old: dict[str, Any],
     new: dict[str, Any],
@@ -358,8 +408,13 @@ def _check_constraint_changes(
     for lower_kw in ("minimum", "exclusiveMinimum", "minLength", "minItems"):
         old_v, new_v = old.get(lower_kw), new.get(lower_kw)
         if direction == "input":
-            if isinstance(new_v, int | float) and (
-                old_v is None or (isinstance(old_v, int | float) and new_v > old_v)
+            if isinstance(new_v, int | float) and not isinstance(new_v, bool) and (
+                old_v is None
+                or (
+                    isinstance(old_v, int | float)
+                    and not isinstance(old_v, bool)
+                    and new_v > old_v
+                )
             ):
                 changes.append(
                     SchemaChange(
@@ -372,8 +427,9 @@ def _check_constraint_changes(
                         new_value=new_v,
                     )
                 )
-        elif isinstance(old_v, int | float) and (
-            new_v is None or (isinstance(new_v, int | float) and new_v < old_v)
+        elif isinstance(old_v, int | float) and not isinstance(old_v, bool) and (
+            new_v is None
+            or (isinstance(new_v, int | float) and not isinstance(new_v, bool) and new_v < old_v)
         ):
             changes.append(
                 SchemaChange(
@@ -390,8 +446,13 @@ def _check_constraint_changes(
     for upper_kw in ("maximum", "exclusiveMaximum", "maxLength", "maxItems"):
         old_v, new_v = old.get(upper_kw), new.get(upper_kw)
         if direction == "input":
-            if isinstance(new_v, int | float) and (
-                old_v is None or (isinstance(old_v, int | float) and new_v < old_v)
+            if isinstance(new_v, int | float) and not isinstance(new_v, bool) and (
+                old_v is None
+                or (
+                    isinstance(old_v, int | float)
+                    and not isinstance(old_v, bool)
+                    and new_v < old_v
+                )
             ):
                 changes.append(
                     SchemaChange(
@@ -404,8 +465,9 @@ def _check_constraint_changes(
                         new_value=new_v,
                     )
                 )
-        elif isinstance(old_v, int | float) and (
-            new_v is None or (isinstance(new_v, int | float) and new_v > old_v)
+        elif isinstance(old_v, int | float) and not isinstance(old_v, bool) and (
+            new_v is None
+            or (isinstance(new_v, int | float) and not isinstance(new_v, bool) and new_v > old_v)
         ):
             changes.append(
                 SchemaChange(
@@ -419,11 +481,187 @@ def _check_constraint_changes(
                 )
             )
 
+    old_pat, new_pat = old.get("pattern"), new.get("pattern")
     if direction == "input":
-        if (
-            old.get("additionalProperties") is not False
-            and new.get("additionalProperties") is False
+        if isinstance(new_pat, str) and old_pat != new_pat:
+            changes.append(
+                SchemaChange(
+                    code="TSD105",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.pattern",
+                    message=(
+                        f"Added regex pattern constraint {new_pat!r}"
+                        if old_pat is None
+                        else f"Changed regex pattern from {old_pat!r} to {new_pat!r}"
+                    ),
+                    old_value=old_pat,
+                    new_value=new_pat,
+                )
+            )
+    elif isinstance(old_pat, str) and old_pat != new_pat:
+        changes.append(
+            SchemaChange(
+                code="TSD105",
+                severity="breaking",
+                tool_name=tool_name,
+                json_path=f"{path}.pattern",
+                message=(
+                    f"Removed output regex pattern constraint {old_pat!r}"
+                    if new_pat is None
+                    else f"Changed output regex pattern from {old_pat!r} to {new_pat!r}"
+                ),
+                old_value=old_pat,
+                new_value=new_pat,
+            )
+        )
+
+    old_mult, new_mult = old.get("multipleOf"), new.get("multipleOf")
+    if direction == "input" and _is_positive_number(new_mult):
+        if not _is_positive_number(old_mult) or not _is_exact_multiple(old_mult, new_mult):
+            changes.append(
+                SchemaChange(
+                    code="TSD105",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.multipleOf",
+                    message=(
+                        f"Constraint 'multipleOf' narrowed or changed from "
+                        f"{old_mult!r} to {new_mult!r}"
+                    ),
+                    old_value=old_mult,
+                    new_value=new_mult,
+                )
+            )
+    elif direction == "output" and _is_positive_number(old_mult) and (
+        not _is_positive_number(new_mult) or not _is_exact_multiple(new_mult, old_mult)
+    ):
+        changes.append(
+            SchemaChange(
+                code="TSD105",
+                severity="breaking",
+                tool_name=tool_name,
+                json_path=f"{path}.multipleOf",
+                message=(
+                    f"Output constraint 'multipleOf' relaxed or changed from "
+                    f"{old_mult!r} to {new_mult!r}"
+                ),
+                old_value=old_mult,
+                new_value=new_mult,
+            )
+        )
+
+    old_const = old.get("const", _MISSING)
+    new_const = new.get("const", _MISSING)
+    if old_const is not _MISSING or new_const is not _MISSING:
+        if direction == "input" and new_const is not _MISSING and (
+            old_const is _MISSING or not _json_equal(old_const, new_const)
         ):
+            changes.append(
+                SchemaChange(
+                    code="TSD105",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.const",
+                    message=(
+                        f"Added fixed const constraint {new_const!r}"
+                        if old_const is _MISSING
+                        else f"Changed fixed const value from {old_const!r} to {new_const!r}"
+                    ),
+                    old_value=None if old_const is _MISSING else old_const,
+                    new_value=new_const,
+                )
+            )
+        elif direction == "output" and old_const is not _MISSING and (
+            new_const is _MISSING or not _json_equal(old_const, new_const)
+        ):
+            changes.append(
+                SchemaChange(
+                    code="TSD105",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.const",
+                    message=(
+                        f"Removed output const constraint {old_const!r}"
+                        if new_const is _MISSING
+                        else f"Changed output const value from {old_const!r} to {new_const!r}"
+                    ),
+                    old_value=old_const,
+                    new_value=None if new_const is _MISSING else new_const,
+                )
+            )
+
+    old_uniq = bool(old.get("uniqueItems", False))
+    new_uniq = bool(new.get("uniqueItems", False))
+    if direction == "input" and not old_uniq and new_uniq:
+        changes.append(
+            SchemaChange(
+                code="TSD105",
+                severity="breaking",
+                tool_name=tool_name,
+                json_path=f"{path}.uniqueItems",
+                message="Added 'uniqueItems: true' constraint, rejecting duplicate elements",
+                old_value=old_uniq,
+                new_value=True,
+            )
+        )
+    elif direction == "output" and old_uniq and not new_uniq:
+        changes.append(
+            SchemaChange(
+                code="TSD105",
+                severity="breaking",
+                tool_name=tool_name,
+                json_path=f"{path}.uniqueItems",
+                message="Removed output 'uniqueItems: true'; duplicates may reach consumers",
+                old_value=True,
+                new_value=new_uniq,
+            )
+        )
+
+    old_dr = old.get("dependentRequired") if isinstance(old.get("dependentRequired"), dict) else {}
+    new_dr = new.get("dependentRequired") if isinstance(new.get("dependentRequired"), dict) else {}
+    for trigger in sorted(set(old_dr) | set(new_dr)):
+        old_deps = set(old_dr.get(trigger) or [])
+        new_deps = set(new_dr.get(trigger) or [])
+        if direction == "input":
+            added_deps = sorted(new_deps - old_deps)
+            if added_deps:
+                changes.append(
+                    SchemaChange(
+                        code="TSD103",
+                        severity="breaking",
+                        tool_name=tool_name,
+                        json_path=f"{path}.dependentRequired.{trigger}",
+                        message=(
+                            f"Added dependentRequired field(s) {added_deps!r} "
+                            f"when '{trigger}' is present"
+                        ),
+                        old_value=sorted(old_deps),
+                        new_value=sorted(new_deps),
+                    )
+                )
+        else:
+            removed_deps = sorted(old_deps - new_deps)
+            if removed_deps:
+                changes.append(
+                    SchemaChange(
+                        code="TSD103",
+                        severity="breaking",
+                        tool_name=tool_name,
+                        json_path=f"{path}.dependentRequired.{trigger}",
+                        message=(
+                            f"Removed output dependentRequired field(s) "
+                            f"{removed_deps!r} for '{trigger}'"
+                        ),
+                        old_value=sorted(old_deps),
+                        new_value=sorted(new_deps),
+                    )
+                )
+
+    old_ap = old.get("additionalProperties", True)
+    new_ap = new.get("additionalProperties", True)
+    if direction == "input":
+        if old_ap is not False and new_ap is False:
             changes.append(
                 SchemaChange(
                     code="TSD105",
@@ -438,21 +676,48 @@ def _check_constraint_changes(
                     new_value=False,
                 )
             )
-    elif old.get("additionalProperties") is False and new.get("additionalProperties") is not False:
-        changes.append(
-            SchemaChange(
-                code="TSD105",
-                severity="breaking",
-                tool_name=tool_name,
-                json_path=f"{path}.additionalProperties",
-                message=(
-                    "Output object relaxed 'additionalProperties: false', "
-                    "allowing unexpected fields"
-                ),
-                old_value=False,
-                new_value=new.get("additionalProperties"),
+        elif old_ap is True and isinstance(new_ap, dict):
+            changes.append(
+                SchemaChange(
+                    code="TSD105",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.additionalProperties",
+                    message="Restricted 'additionalProperties' from unrestricted to typed schema",
+                    old_value=True,
+                    new_value=new_ap,
+                )
             )
-        )
+    else:
+        if old_ap is False and new_ap is not False:
+            changes.append(
+                SchemaChange(
+                    code="TSD105",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.additionalProperties",
+                    message=(
+                        "Output object relaxed 'additionalProperties: false', "
+                        "allowing unexpected fields"
+                    ),
+                    old_value=False,
+                    new_value=new.get("additionalProperties"),
+                )
+            )
+        elif isinstance(old_ap, dict) and new_ap is True:
+            changes.append(
+                SchemaChange(
+                    code="TSD105",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.additionalProperties",
+                    message=(
+                        "Relaxed output 'additionalProperties' schema to allow arbitrary values"
+                    ),
+                    old_value=old_ap,
+                    new_value=True,
+                )
+            )
 
 
 def _diff_node(
@@ -642,6 +907,22 @@ def _diff_node(
                         new_value=new_props[prop_name],
                     )
                 )
+
+    if isinstance(old.get("additionalProperties"), dict) and isinstance(
+        new.get("additionalProperties"), dict
+    ):
+        _diff_node(
+            old["additionalProperties"],
+            new["additionalProperties"],
+            old_root,
+            new_root,
+            tool_name=tool_name,
+            path=f"{path}.additionalProperties",
+            direction=direction,
+            changes=changes,
+            visited=next_visited,
+            depth=depth + 1,
+        )
 
     if isinstance(old.get("items"), dict) and isinstance(new.get("items"), dict):
         _diff_node(
