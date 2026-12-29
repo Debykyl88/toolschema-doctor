@@ -1,0 +1,20 @@
+{
+  "tools": [
+    {
+      "name": "get_schema_meta",
+      "description": "Return pinned schema metadata version.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "const": "v2"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      }
+    }
+  ]
+}

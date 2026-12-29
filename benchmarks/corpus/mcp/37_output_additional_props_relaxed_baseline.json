@@ -1,0 +1,19 @@
+{
+  "tools": [
+    {
+      "name": "get_labels",
+      "description": "Fetch typed metadata labels.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": {
+          "type": "string"
+        }
+      }
+    }
+  ]
+}

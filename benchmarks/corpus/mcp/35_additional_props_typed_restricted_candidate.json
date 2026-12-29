@@ -1,0 +1,22 @@
+{
+  "tools": [
+    {
+      "name": "set_labels",
+      "description": "Attach arbitrary metadata labels.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": {
+          "type": "string"
+        }
+      }
+    }
+  ]
+}

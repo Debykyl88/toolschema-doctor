@@ -1,0 +1,20 @@
+{
+  "tools": [
+    {
+      "name": "batch_export",
+      "description": "Export records in fixed batch increments.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "multipleOf": 10
+          }
+        },
+        "required": [
+          "quantity"
+        ]
+      }
+    }
+  ]
+}

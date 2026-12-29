@@ -1,0 +1,24 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "pin_version",
+        "description": "Accept protocol version tag.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "api_version": {
+              "type": "string",
+              "description": "API tag"
+            }
+          },
+          "required": [
+            "api_version"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

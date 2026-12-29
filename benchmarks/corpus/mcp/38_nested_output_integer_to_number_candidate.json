@@ -1,0 +1,27 @@
+{
+  "tools": [
+    {
+      "name": "collect_metrics",
+      "description": "Emit nested telemetry payload.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "metrics": {
+            "type": "object",
+            "properties": {
+              "latency": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "latency"
+            ]
+          }
+        },
+        "required": [
+          "metrics"
+        ]
+      }
+    }
+  ]
+}

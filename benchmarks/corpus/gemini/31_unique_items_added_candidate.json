@@ -1,0 +1,23 @@
+{
+  "tools": [
+    {
+      "name": "tag_records",
+      "description": "Attach tags to records.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "tags"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "tools": [
+    {
+      "name": "query_records",
+      "description": "Query filtered records.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "not": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

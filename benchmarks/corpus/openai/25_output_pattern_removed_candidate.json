@@ -1,0 +1,22 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "format_code",
+        "description": "Emit formatted identifier.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ]
+        }
+      }
+    }
+  ]
+}

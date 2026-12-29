@@ -10,33 +10,33 @@
   },
   "synthetic_100": {
     "audit_tools": {
-      "median_ms": 11.06,
-      "p95_ms": 11.22,
+      "median_ms": 11.21,
+      "p95_ms": 12.23,
       "peak_kib": 137.9
     },
     "normalize_openai_strict": {
-      "median_ms": 6.83,
-      "p95_ms": 7.25,
+      "median_ms": 6.88,
+      "p95_ms": 7.36,
       "peak_kib": 134.4
     },
     "diff_tools": {
-      "median_ms": 44.2,
-      "p95_ms": 46.32,
+      "median_ms": 45.86,
+      "p95_ms": 47.66,
       "peak_kib": 58.3
     }
   },
   "corpus": {
-    "case_pairs": 22,
-    "baseline_tools": 30,
+    "case_pairs": 40,
+    "baseline_tools": 48,
     "audit_all_corpus_tools": {
-      "median_ms": 2.4,
-      "p95_ms": 2.71,
-      "peak_kib": 20.1
+      "median_ms": 3.85,
+      "p95_ms": 4.17,
+      "peak_kib": 36.2
     },
     "diff_all_corpus_pairs": {
-      "median_ms": 10.54,
-      "p95_ms": 11.11,
-      "peak_kib": 12.6
+      "median_ms": 17.93,
+      "p95_ms": 18.89,
+      "peak_kib": 21.9
     }
   }
 }

@@ -1,0 +1,19 @@
+{
+  "tools": [
+    {
+      "name": "authorize_card",
+      "description": "Authorize payment instrument.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "type": "string"
+          },
+          "cvv": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

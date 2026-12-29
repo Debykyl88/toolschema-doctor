@@ -1,0 +1,23 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "format_code",
+        "description": "Emit formatted identifier.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}-[0-9]{4}$"
+            }
+          },
+          "required": [
+            "code"
+          ]
+        }
+      }
+    }
+  ]
+}

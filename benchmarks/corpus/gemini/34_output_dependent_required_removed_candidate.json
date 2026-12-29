@@ -1,0 +1,19 @@
+{
+  "tools": [
+    {
+      "name": "read_payment",
+      "description": "Read payment summary.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "type": "string"
+          },
+          "last4": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

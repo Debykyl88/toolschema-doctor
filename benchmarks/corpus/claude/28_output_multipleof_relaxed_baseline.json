@@ -1,0 +1,20 @@
+{
+  "tools": [
+    {
+      "name": "compute_tick",
+      "description": "Compute price tick.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "number",
+            "multipleOf": 0.5
+          }
+        },
+        "required": [
+          "step"
+        ]
+      }
+    }
+  ]
+}
