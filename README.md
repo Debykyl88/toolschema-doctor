@@ -140,14 +140,18 @@ Output from `toolschema-doctor normalize tools.json --target gemini`:
 
 ```mermaid
 flowchart LR
-    CLI["cli.py (check / normalize / budget)"] --> LOAD["loader.py (OpenAI, Gemini, Claude, MCP, Python AST)"]
+    CLI["cli.py (check / normalize / diff / migrate / budget)"] --> LOAD["loader.py (OpenAI, Gemini, Claude, MCP, Python AST)"]
     LOAD --> SPEC["models.py (ToolSpec, Diagnostic, ToolBudget)"]
     SPEC --> CHECK["checker.py (TSD001-TSD012 provider compatibility & refs)"]
     SPEC --> BUDGET["budget.py (token & depth/property footprint)"]
     CLI -->|"normalize --target"| NORM["normalizer.py ($ref inliner + provider transforms)"]
+    CLI -->|"diff --direction input|output"| DIFF["diff.py (TSD101-TSD110 + exit code 3)"]
+    CLI -->|"migrate --from --to"| MIG["migrate.py (migration replay & HTML report)"]
     CHECK --> REPORT["AuditReport (text / json / github / sarif)"]
     BUDGET --> REPORT
 ```
+
+See detailed engineering docs: [Architecture](docs/architecture.md) · [ADRs](docs/design-decisions.md) · [Failure Modes](docs/failure-modes.md) · [Benchmark Methodology](docs/benchmark-methodology.md) · [Limitations](docs/limitations.md) · [Release Policy](docs/release-policy.md) · [Sample Migration HTML](docs/migration_report.html)
 
 ## Design Decisions & Limitations
 
@@ -163,22 +167,15 @@ Measured locally on Python 3.12.10 (Windows 11 AMD64, 3 warmup + 20 timed trials
 
 | Workload | Median | p95 (nearest-rank) | Peak Memory |
 |---|---|---|---|
-| Test suite (`pytest -q`) | **38 passed** | — | — |
-| 100 synthetic schemas audit (`audit_tools`) | **11.06 ms** | **11.22 ms** | **137.9 KiB** |
-| 100 synthetic schemas normalize (`openai-strict`) | **6.83 ms** | **7.25 ms** | **134.4 KiB** |
-| 100 synthetic schemas regression diff (`diff_tools`) | **44.20 ms** | **46.32 ms** | **58.3 KiB** |
-| 22 multi-provider corpus pairs (`diff_tools`) | **10.54 ms** | **11.11 ms** | **12.6 KiB** |
+| Test suite (`pytest -q`) | **44 passed** | — | — |
+| 100 synthetic schemas audit (`audit_tools`) | **11.21 ms** | **12.23 ms** | **137.9 KiB** |
+| 100 synthetic schemas normalize (`openai-strict`) | **6.88 ms** | **7.36 ms** | **134.4 KiB** |
+| 100 synthetic schemas regression diff (`diff_tools`) | **45.86 ms** | **47.66 ms** | **58.3 KiB** |
+| 40 curated multi-provider corpus pairs (`diff_tools`) | **17.93 ms** | **18.89 ms** | **21.9 KiB** |
 
-### Contract Regression Accuracy (`benchmarks/corpus/`)
+### Contract Regression Corpus (`benchmarks/corpus/`)
 
-Evaluated across **22 labeled schema pairs** spanning OpenAI, Claude, Gemini, and MCP (`input` and `output` contracts, `$defs`/`$ref` recursion, nested arrays, structured `anyOf` unions, and unsupported `oneOf`/`allOf`/unresolved `$ref` cases):
-
-| Metric | Measured Result |
-|---|---|
-| Precision | **100.00%** (`0` false positives) |
-| Recall | **100.00%** (`0` false negatives) |
-| Failure location accuracy | **100.00%** |
-| Unsupported / inconclusive (`TSD110`) | **3 / 3** flagged explicitly |
+Correctly classified all **40 curated cases** in the versioned regression corpus across OpenAI, Claude, Gemini, and MCP (`input` and `output` contracts, `pattern`/`multipleOf`/`const`/`uniqueItems`/`dependentRequired`/schema-valued `additionalProperties`, recursive `$defs`/`$ref`, structured `anyOf` unions, and **4 / 4** unsupported `oneOf`/`allOf`/`not`/unresolved `$ref` cases explicitly marked inconclusive via `TSD110`), alongside 50+ differential witness checks against an independent reference validator. Broader validation against arbitrary external schemas remains under evaluation.
 
 Reproduce locally:
 
@@ -234,11 +231,25 @@ toolschema-doctor budget tools/ --max-tokens 4000
 
 ### 4. Block breaking schema regressions in CI (`diff`)
 
-Compare a released baseline against a PR candidate explicitly in `input` (caller-to-tool, default) or `output` (tool-to-consumer) direction:
+Compare a released baseline against a PR candidate explicitly in `input` (caller-to-tool, default) or `output` (tool-to-consumer) direction, and fail CI with exit code `3` when unsupported compositions (`oneOf`/`allOf`/`not`/unresolved `$ref`) prevent conclusive analysis:
 
 ```bash
-toolschema-doctor diff v1_tools.json v2_tools.json --direction input --format text
+toolschema-doctor diff v1_tools.json v2_tools.json --direction input --on-inconclusive fail
 toolschema-doctor diff v1_tools.json v2_tools.json --direction output --format github --strict
+```
+
+### 5. Analyze cross-provider migration readiness & replay traces (`migrate`)
+
+Compare schemas across providers, compute normalized token deltas, and replay historical production tool calls against the target provider rules:
+
+```bash
+toolschema-doctor migrate \
+  --from openai \
+  --to anthropic \
+  --tools tools.json \
+  --traces historical_calls.json \
+  --html migration_report.html \
+  -o migrated_claude.json
 ```
 
 ## Python Library API
@@ -261,7 +272,7 @@ diff_report = diff_tools(tools, updated_tools)
 
 ```yaml
 - repo: https://github.com/anjalisrgi/toolschema-doctor
-  rev: v0.3.0
+  rev: v0.4.0
   hooks:
     - id: toolschema-doctor
       args: [--targets, "openai-strict,gemini,claude,mcp"]
@@ -270,7 +281,7 @@ diff_report = diff_tools(tools, updated_tools)
 GitHub Actions workflow step:
 
 ```yaml
-- uses: anjalisrgi/toolschema-doctor@v0.3.0
+- uses: anjalisrgi/toolschema-doctor@v0.4.0
   with:
     paths: tools/
     targets: openai-strict,gemini

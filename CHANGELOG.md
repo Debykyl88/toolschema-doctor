@@ -4,6 +4,15 @@ All notable changes to `toolschema-doctor` are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
+### Added
+- **Extended schema constraint compatibility (`diff.py`)**: direction-aware rules for `pattern`, `multipleOf` (exact `Decimal` divisibility), `const` (bool vs int distinct + inferred type), `uniqueItems`, `dependentRequired`, and schema-valued `additionalProperties` recursion.
+- **Explicit inconclusive CI policy (`--on-inconclusive {warn,pass,fail}`)**: returns dedicated exit code `3` when `--on-inconclusive fail` encounters `TSD110` warnings (`oneOf`/`allOf`/`not` or unresolved `$ref`) instead of silently passing default CI gates.
+- **Agent Migration Doctor (`toolschema-doctor migrate`)**: cross-provider migration analyzer (`--from openai|anthropic|gemini|mcp --to ...`) checking target compatibility, token budget deltas, normalized bundle export (`-o`), historical tool-call trace replay (`--traces`), and standalone HTML dashboard output (`--html`).
+- **Expanded regression corpus (`40` labeled cases)** plus deterministic property/permutation invariance and differential witness soundness tests (`tests/test_differential_and_properties.py`).
+- **Engineering documentation (`docs/`)**: added architecture, ADRs, failure modes, benchmark methodology, limitations, and release policy guides.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added

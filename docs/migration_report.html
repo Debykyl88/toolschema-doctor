@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent Migration Doctor · toolschema-doctor</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;margin:2rem;background:#0f172a;color:#e2e8f0;}.card{background:#1e293b;border-radius:10px;padding:1.25rem;border:1px solid #334155;}table{width:100%;border-collapse:collapse;margin-top:1rem;}th,td{text-align:left;padding:0.6rem 0.75rem;border-bottom:1px solid #334155;}th{color:#93c5fd;}.badge{padding:0.15rem 0.55rem;border-radius:999px;font-weight:600;font-size:0.8rem;}.ok{background:#14532d;color:#86efac;}.warn{background:#78350f;color:#fde68a;}.bad{background:#7f1d1d;color:#fca5a5;}</style>
+</head>
+<body>
+  <h1>Agent Migration Doctor:
+    openai-strict &rarr; gemini
+  </h1>
+  <p>Compatible: 0 &middot; Review: 1 &middot;
+     Breaking: 1 &middot; Token delta: +0</p>
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th>Tool</th><th>Schema Status</th>
+          <th>Historical Compatibility</th><th>Tokens</th><th>Details</th>
+        </tr>
+      </thead>
+      <tbody><tr><td><strong>search_issues</strong></td><td><span class='badge warn'>Review</span></td><td>2/2</td><td>1 &rarr; 1 (+0)</td><td>TSD006 ($.additionalProperties): Gemini rejects JSON Schema keyword &#x27;additionalProperties&#x27;</td></tr><tr><td><strong>deploy_service</strong></td><td><span class='badge bad'>Breaking</span></td><td>n/a</td><td>1 &rarr; 1 (+0)</td><td>TSD006 ($.properties.rollout.allOf): Gemini rejects JSON Schema keyword &#x27;allOf&#x27;; TSD007 ($.properties.rollout.allOf[0]): Gemini rejects object schemas without non-empty &#x27;properties&#x27;; TSD003 ($.properties.rollout.allOf[1].properties.canary): Parameter &#x27;canary&#x27; has no &#x27;description&#x27;</td></tr></tbody>
+    </table>
+  </div>
+</body>
+</html>
