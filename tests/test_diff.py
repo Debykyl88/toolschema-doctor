@@ -14,7 +14,7 @@ from toolschema_doctor.diff import _types_compatible
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from benchmark_suite import nearest_rank_percentile  # noqa: E402
-from run_accuracy import evaluate_corpus  # noqa: E402
+from run_accuracy import evaluate_corpus, summarize_classifications  # noqa: E402
 
 
 def test_diff_detects_breaking_changes_removed_props_narrowed_types_and_enum_loss() -> None:
@@ -527,10 +527,37 @@ def test_p95_nearest_rank_twenty_samples() -> None:
 def test_corpus_accuracy_regression_suite() -> None:
     report = evaluate_corpus()
     summary = report["summary"]
-    assert report["total_cases"] >= 20
+    assert report["total_cases"] >= 40
+    assert summary["breaking_precision"] == 1.0
+    assert summary["breaking_recall"] == 1.0
+    assert summary["false_compatible"] == 0
+    assert summary["false_compatible_rate"] == 0.0
+    assert summary["conservative_inconclusive"] == 0
     assert summary["precision"] == 1.0
     assert summary["recall"] == 1.0
     assert summary["false_positives"] == 0
     assert summary["false_negatives"] == 0
     assert summary["unsupported_detected"] == summary["unsupported_expected"]
     assert summary["location_accuracy"] == 1.0
+
+
+def test_three_class_confusion_matrix_separates_conservative_inconclusive() -> None:
+    records = [
+        {"expected": "breaking", "predicted": "breaking", "matched_location": True},
+        {"expected": "breaking", "predicted": "compatible", "matched_location": False},
+        {"expected": "compatible", "predicted": "compatible", "matched_location": False},
+        {"expected": "compatible", "predicted": "inconclusive", "matched_location": False},
+        {"expected": "inconclusive", "predicted": "inconclusive", "matched_location": True},
+    ]
+    summary = summarize_classifications(records)
+    cm = summary["confusion_matrix"]
+    assert cm["compatible"]["inconclusive"] == 1
+    assert summary["conservative_inconclusive"] == 1
+    # Compatible->inconclusive must not inflate breaking false positives.
+    assert summary["false_positives"] == 0
+    assert summary["breaking_precision"] == 1.0
+    assert summary["breaking_recall"] == 0.5
+    assert summary["false_compatible"] == 1
+    assert summary["false_compatible_rate"] == 0.5
+    assert summary["inconclusive_rate"] == 0.4
+    assert summary["analysis_coverage"] == 0.6

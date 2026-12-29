@@ -29,7 +29,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.6.0"]
+dev = ["jsonschema>=4.23.0", "pytest>=8.0", "ruff>=0.6.0"]
 
 [project.urls]
 Homepage = "https://github.com/anjalisrgi/toolschema-doctor"

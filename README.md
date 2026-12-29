@@ -175,7 +175,7 @@ Measured locally on Python 3.12.10 (Windows 11 AMD64, 3 warmup + 20 timed trials
 
 ### Contract Regression Corpus (`benchmarks/corpus/`)
 
-Correctly classified all **40 curated cases** in the versioned regression corpus across OpenAI, Claude, Gemini, and MCP (`input` and `output` contracts, `pattern`/`multipleOf`/`const`/`uniqueItems`/`dependentRequired`/schema-valued `additionalProperties`, recursive `$defs`/`$ref`, structured `anyOf` unions, and **4 / 4** unsupported `oneOf`/`allOf`/`not`/unresolved `$ref` cases explicitly marked inconclusive via `TSD110`), alongside 50+ differential witness checks against an independent reference validator. Broader validation against arbitrary external schemas remains under evaluation.
+Evaluated using a **3×3 confusion matrix** (`compatible`, `breaking`, `inconclusive`) reporting `breaking_precision`, `breaking_recall`, `false_compatible_rate`, `inconclusive_rate`, `analysis_coverage`, `location_accuracy`, and explicit `TSD110` rate across **40 curated cases** spanning OpenAI, Claude, Gemini, and MCP (`input` and `output` contracts, `pattern`/`multipleOf`/`const`/`uniqueItems`/`dependentRequired`/schema-valued `additionalProperties`, recursive `$defs`/`$ref`, structured `anyOf` unions, and **4 / 4** unsupported `oneOf`/`allOf`/`not`/unresolved `$ref` cases explicitly marked inconclusive via `TSD110`), alongside bidirectional differential witness checks against `jsonschema.Draft202012Validator` as an independent standards reference oracle. Broader validation against arbitrary external schemas remains under evaluation.
 
 Reproduce locally:
 
