@@ -14,7 +14,7 @@ from toolschema_doctor.diff import _types_compatible
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from benchmark_suite import nearest_rank_percentile  # noqa: E402
-from run_accuracy import evaluate_corpus  # noqa: E402
+from run_accuracy import evaluate_corpus, summarize_classifications  # noqa: E402
 
 
 def test_diff_detects_breaking_changes_removed_props_narrowed_types_and_enum_loss() -> None:
@@ -109,6 +109,54 @@ def test_diff_allows_additive_optional_changes_and_widening() -> None:
     changes = diff_schemas(old_schema, new_schema, tool_name="list_items")
     assert all(c.severity != "breaking" for c in changes)
     assert any(c.code == "TSD109" for c in changes)
+
+
+def test_cli_diff_sarif_locations_and_direction(tmp_path: Path, capsys, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    schema = {"type": "object", "properties": {}}
+    baseline = [{"name": name, "inputSchema": schema} for name in ("old", "removed")]
+    Path("previous.json").write_text(json.dumps(baseline), encoding="utf-8")
+    Path("new tools.py").write_text("@tool\ndef search():\n    pass\n", encoding="utf-8")
+    args = ["diff", "previous.json", "new tools.py", "--format", "sarif", "--direction", "output"]
+    assert main(args) == 1
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["version"] == "2.1.0"
+    run = doc["runs"][0]
+    assert run["tool"]["driver"]["name"] == "toolschema-doctor"
+    assert sorted(r["id"] for r in run["tool"]["driver"]["rules"]) == ["TSD101", "TSD108"]
+    assert [(r["ruleId"], r["level"]) for r in run["results"]] == [
+        ("TSD101", "error"), ("TSD101", "error"), ("TSD108", "note")
+    ]
+    for result in run["results"]:
+        assert result["properties"]["direction"] == "output"
+        location = result["locations"][0]["physicalLocation"]
+        if result["ruleId"] == "TSD101":
+            assert location["artifactLocation"]["uri"] == "previous.json"
+        else:
+            assert location["artifactLocation"]["uri"] == "new%20tools.py"
+            assert location["region"]["startLine"] == 2
+
+
+def test_cli_diff_sarif_clean_and_inconclusive(tmp_path: Path, capsys) -> None:
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    tool = {"name": "read", "inputSchema": {"type": "object", "properties": {}}}
+    old.write_text(json.dumps(tool), encoding="utf-8")
+    new.write_text(json.dumps(tool), encoding="utf-8")
+    args = ["diff", str(old), str(new), "--format", "sarif", "--on-inconclusive", "fail"]
+    assert main(args) == 0
+    run = json.loads(capsys.readouterr().out)["runs"][0]
+    assert run["results"] == []
+    assert run["properties"]["direction"] == "input"
+
+    tool["inputSchema"]["allOf"] = [{"type": "object"}]
+    new.write_text(json.dumps([tool]), encoding="utf-8")
+    assert main(args) == 3
+    results = json.loads(capsys.readouterr().out)["runs"][0]["results"]
+    finding = next(r for r in results if r["ruleId"] == "TSD110")
+    assert finding["level"] == "warning"
+    assert finding["properties"]["direction"] == "input"
+    location = finding["locations"][0]["physicalLocation"]
+    assert location["artifactLocation"]["uri"] == new.as_uri()
 
 
 def test_cli_diff_reports_text_json_and_github_annotations(tmp_path: Path, capsys) -> None:
@@ -353,6 +401,25 @@ def test_cli_diff_direction_output_and_json_summary(tmp_path: Path, capsys) -> N
     assert {"TSD103", "TSD104", "TSD105"}.issubset(codes)
 
 
+def test_payment_examples_in_both_directions(capsys) -> None:
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    before = str(examples / "payment-before.json")
+    after = str(examples / "payment-after.json")
+
+    assert main(["diff", before, after, "--direction", "input"]) == 0
+    assert main(["diff", before, before, "--direction", "output"]) == 0
+    capsys.readouterr()
+
+    assert main(["diff", before, after, "--direction", "output", "--format", "json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["summary"]["breaking"] == 2
+    breaking = [c for c in report["changes"] if c["severity"] == "breaking"]
+    assert {(c["code"], c["json_path"]) for c in breaking} == {
+        ("TSD104", "$.properties.amount.type"),
+        ("TSD105", "$.properties.status.enum"),
+    }
+
+
 def test_enum_added_to_unrestricted_string() -> None:
     old_schema = {"type": "object", "properties": {"mode": {"type": "string"}}}
     new_schema = {
@@ -527,10 +594,37 @@ def test_p95_nearest_rank_twenty_samples() -> None:
 def test_corpus_accuracy_regression_suite() -> None:
     report = evaluate_corpus()
     summary = report["summary"]
-    assert report["total_cases"] >= 20
+    assert report["total_cases"] >= 40
+    assert summary["breaking_precision"] == 1.0
+    assert summary["breaking_recall"] == 1.0
+    assert summary["false_compatible"] == 0
+    assert summary["false_compatible_rate"] == 0.0
+    assert summary["conservative_inconclusive"] == 0
     assert summary["precision"] == 1.0
     assert summary["recall"] == 1.0
     assert summary["false_positives"] == 0
     assert summary["false_negatives"] == 0
     assert summary["unsupported_detected"] == summary["unsupported_expected"]
     assert summary["location_accuracy"] == 1.0
+
+
+def test_three_class_confusion_matrix_separates_conservative_inconclusive() -> None:
+    records = [
+        {"expected": "breaking", "predicted": "breaking", "matched_location": True},
+        {"expected": "breaking", "predicted": "compatible", "matched_location": False},
+        {"expected": "compatible", "predicted": "compatible", "matched_location": False},
+        {"expected": "compatible", "predicted": "inconclusive", "matched_location": False},
+        {"expected": "inconclusive", "predicted": "inconclusive", "matched_location": True},
+    ]
+    summary = summarize_classifications(records)
+    cm = summary["confusion_matrix"]
+    assert cm["compatible"]["inconclusive"] == 1
+    assert summary["conservative_inconclusive"] == 1
+    # Compatible->inconclusive must not inflate breaking false positives.
+    assert summary["false_positives"] == 0
+    assert summary["breaking_precision"] == 1.0
+    assert summary["breaking_recall"] == 0.5
+    assert summary["false_compatible"] == 1
+    assert summary["false_compatible_rate"] == 0.5
+    assert summary["inconclusive_rate"] == 0.4
+    assert summary["analysis_coverage"] == 0.6

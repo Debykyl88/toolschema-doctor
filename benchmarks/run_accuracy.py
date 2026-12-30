@@ -7,6 +7,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
@@ -15,21 +16,81 @@ from toolschema_doctor import diff_tools, load_tools_from_paths  # noqa: E402
 
 CORPUS_DIR = Path(__file__).resolve().parent / "corpus"
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
+CLASSES = ("compatible", "breaking", "inconclusive")
 
 
-def evaluate_corpus(corpus_dir: Path = CORPUS_DIR) -> dict:
-    """Run ``diff_tools`` across all labeled corpus cases and compute accuracy metrics."""
+def summarize_classifications(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build a 3x3 confusion matrix and classification metrics from evaluated cases."""
+    matrix: dict[str, dict[str, int]] = {
+        expected: {predicted: 0 for predicted in CLASSES} for expected in CLASSES
+    }
+    location_hits = 0
+
+    for rec in records:
+        expected = rec["expected"]
+        predicted = rec["predicted"]
+        if expected not in matrix or predicted not in matrix[expected]:
+            raise ValueError(
+                f"Unsupported classification label pair: {expected!r} -> {predicted!r}"
+            )
+        matrix[expected][predicted] += 1
+        if rec.get("matched_location"):
+            location_hits += 1
+
+    tp = matrix["breaking"]["breaking"]
+    false_compatible = matrix["breaking"]["compatible"]
+    fn_strict = matrix["breaking"]["compatible"] + matrix["breaking"]["inconclusive"]
+    fp = matrix["compatible"]["breaking"] + matrix["inconclusive"]["breaking"]
+    tn = matrix["compatible"]["compatible"]
+    conservative_inconclusive = matrix["compatible"]["inconclusive"]
+    unsupported_expected = sum(matrix["inconclusive"].values())
+    unsupported_detected = matrix["inconclusive"]["inconclusive"]
+
+    total_cases = len(records)
+    predicted_breaking = tp + fp
+    expected_breaking = sum(matrix["breaking"].values())
+    predicted_inconclusive = sum(matrix[exp]["inconclusive"] for exp in CLASSES)
+
+    breaking_precision = tp / predicted_breaking if predicted_breaking else 1.0
+    breaking_recall = tp / expected_breaking if expected_breaking else 1.0
+    false_compatible_rate = false_compatible / expected_breaking if expected_breaking else 0.0
+    inconclusive_rate = predicted_inconclusive / total_cases if total_cases else 0.0
+    analysis_coverage = (total_cases - predicted_inconclusive) / total_cases if total_cases else 1.0
+    f1 = (
+        2 * breaking_precision * breaking_recall / (breaking_precision + breaking_recall)
+        if (breaking_precision + breaking_recall)
+        else 0.0
+    )
+    loc_denom = tp + unsupported_detected
+    location_accuracy = location_hits / loc_denom if loc_denom else 1.0
+
+    return {
+        "confusion_matrix": matrix,
+        "true_positives": tp,
+        "false_positives": fp,
+        "true_negatives": tn,
+        "false_negatives": fn_strict,
+        "false_compatible": false_compatible,
+        "conservative_inconclusive": conservative_inconclusive,
+        "precision": round(breaking_precision, 4),
+        "recall": round(breaking_recall, 4),
+        "breaking_precision": round(breaking_precision, 4),
+        "breaking_recall": round(breaking_recall, 4),
+        "false_compatible_rate": round(false_compatible_rate, 4),
+        "inconclusive_rate": round(inconclusive_rate, 4),
+        "analysis_coverage": round(analysis_coverage, 4),
+        "f1": round(f1, 4),
+        "unsupported_expected": unsupported_expected,
+        "unsupported_detected": unsupported_detected,
+        "location_accuracy": round(location_accuracy, 4),
+    }
+
+
+def evaluate_corpus(corpus_dir: Path = CORPUS_DIR) -> dict[str, Any]:
+    """Run ``diff_tools`` across all labeled corpus cases and compute 3-class metrics."""
     manifest = json.loads((corpus_dir / "expected_results.json").read_text(encoding="utf-8"))
     cases = manifest["cases"]
-
-    tp = 0
-    fp = 0
-    tn = 0
-    fn = 0
-    unsupported_expected = 0
-    unsupported_detected_correctly = 0
-    location_hits = 0
-    per_case: list[dict] = []
+    per_case: list[dict[str, Any]] = []
 
     for case in cases:
         base_tools, base_diags = load_tools_from_paths([corpus_dir / case["baseline"]])
@@ -57,44 +118,26 @@ def evaluate_corpus(corpus_dir: Path = CORPUS_DIR) -> dict:
         expected = case["expected_classification"]
         matched_location = False
 
-        if expected == "breaking":
-            if predicted == "breaking":
-                tp += 1
-                exp_code = case.get("expected_code")
-                exp_tool = case.get("expected_tool")
-                exp_path = case.get("expected_json_path")
-                matched_location = any(
-                    c.severity == "breaking"
-                    and (exp_code is None or c.code == exp_code)
-                    and (exp_tool is None or c.tool_name == exp_tool)
-                    and (exp_path is None or c.json_path == exp_path)
-                    for c in report.changes
-                )
-                if matched_location:
-                    location_hits += 1
-            else:
-                fn += 1
-        elif expected == "compatible":
-            if predicted == "breaking":
-                fp += 1
-            elif predicted == "compatible":
-                tn += 1
-            else:
-                fp += 1
-        elif expected == "inconclusive":
-            unsupported_expected += 1
-            if predicted == "inconclusive":
-                unsupported_detected_correctly += 1
-                exp_tool = case.get("expected_tool")
-                exp_path = case.get("expected_json_path")
-                matched_location = any(
-                    c.code == "TSD110"
-                    and (exp_tool is None or c.tool_name == exp_tool)
-                    and (exp_path is None or c.json_path == exp_path)
-                    for c in report.changes
-                )
-                if matched_location:
-                    location_hits += 1
+        if expected == "breaking" and predicted == "breaking":
+            exp_code = case.get("expected_code")
+            exp_tool = case.get("expected_tool")
+            exp_path = case.get("expected_json_path")
+            matched_location = any(
+                c.severity == "breaking"
+                and (exp_code is None or c.code == exp_code)
+                and (exp_tool is None or c.tool_name == exp_tool)
+                and (exp_path is None or c.json_path == exp_path)
+                for c in report.changes
+            )
+        elif expected == "inconclusive" and predicted == "inconclusive":
+            exp_tool = case.get("expected_tool")
+            exp_path = case.get("expected_json_path")
+            matched_location = any(
+                c.code == "TSD110"
+                and (exp_tool is None or c.tool_name == exp_tool)
+                and (exp_path is None or c.json_path == exp_path)
+                for c in report.changes
+            )
 
         per_case.append(
             {
@@ -109,27 +152,11 @@ def evaluate_corpus(corpus_dir: Path = CORPUS_DIR) -> dict:
             }
         )
 
-    precision = tp / (tp + fp) if (tp + fp) else 1.0
-    recall = tp / (tp + fn) if (tp + fn) else 1.0
-    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
-    loc_denom = tp + unsupported_detected_correctly
-    location_accuracy = location_hits / loc_denom if loc_denom else 1.0
-
+    summary = summarize_classifications(per_case)
     return {
         "corpus_version": manifest.get("version", "1.0"),
         "total_cases": len(cases),
-        "summary": {
-            "true_positives": tp,
-            "false_positives": fp,
-            "true_negatives": tn,
-            "false_negatives": fn,
-            "precision": round(precision, 4),
-            "recall": round(recall, 4),
-            "f1": round(f1, 4),
-            "unsupported_expected": unsupported_expected,
-            "unsupported_detected": unsupported_detected_correctly,
-            "location_accuracy": round(location_accuracy, 4),
-        },
+        "summary": summary,
         "cases": per_case,
     }
 
@@ -150,14 +177,24 @@ def main(argv: list[str] | None = None) -> int:
         out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
     s = report["summary"]
-    print(f"Corpus cases:        {report['total_cases']}")
-    print(f"Precision:           {s['precision']:.2%}")
-    print(f"Recall:              {s['recall']:.2%}")
-    print(f"False positives:     {s['false_positives']}")
-    print(f"False negatives:     {s['false_negatives']}")
-    print(f"Unsupported (TSD110): {s['unsupported_detected']}/{s['unsupported_expected']}")
-    print(f"Location accuracy:   {s['location_accuracy']:.2%}")
-    return 0 if (s["false_positives"] == 0 and s["false_negatives"] == 0) else 1
+    cm = s["confusion_matrix"]
+    print(f"Corpus cases:            {report['total_cases']}")
+    print(f"Breaking precision:      {s['breaking_precision']:.2%}")
+    print(f"Breaking recall:         {s['breaking_recall']:.2%}")
+    print(f"False-compatible rate:   {s['false_compatible_rate']:.2%}")
+    print(f"Inconclusive rate:       {s['inconclusive_rate']:.2%}")
+    print(f"Analysis coverage:       {s['analysis_coverage']:.2%}")
+    print(f"Conservative inconcl.:   {s['conservative_inconclusive']}")
+    print(f"Unsupported (TSD110):    {s['unsupported_detected']}/{s['unsupported_expected']}")
+    print(f"Location accuracy:       {s['location_accuracy']:.2%}")
+    print("Confusion matrix (expected -> predicted):")
+    for exp in CLASSES:
+        print(f"  {exp:<13} {cm[exp]}")
+
+    off_diagonal = sum(
+        cm[exp][pred] for exp in CLASSES for pred in CLASSES if exp != pred
+    )
+    return 0 if off_diagonal == 0 else 1
 
 
 if __name__ == "__main__":

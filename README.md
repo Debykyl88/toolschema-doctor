@@ -175,7 +175,7 @@ Measured locally on Python 3.12.10 (Windows 11 AMD64, 3 warmup + 20 timed trials
 
 ### Contract Regression Corpus (`benchmarks/corpus/`)
 
-Correctly classified all **40 curated cases** in the versioned regression corpus across OpenAI, Claude, Gemini, and MCP (`input` and `output` contracts, `pattern`/`multipleOf`/`const`/`uniqueItems`/`dependentRequired`/schema-valued `additionalProperties`, recursive `$defs`/`$ref`, structured `anyOf` unions, and **4 / 4** unsupported `oneOf`/`allOf`/`not`/unresolved `$ref` cases explicitly marked inconclusive via `TSD110`), alongside 50+ differential witness checks against an independent reference validator. Broader validation against arbitrary external schemas remains under evaluation.
+Evaluated using a **3×3 confusion matrix** (`compatible`, `breaking`, `inconclusive`) reporting `breaking_precision`, `breaking_recall`, `false_compatible_rate`, `inconclusive_rate`, `analysis_coverage`, `location_accuracy`, and explicit `TSD110` rate across **40 curated cases** spanning OpenAI, Claude, Gemini, and MCP (`input` and `output` contracts, `pattern`/`multipleOf`/`const`/`uniqueItems`/`dependentRequired`/schema-valued `additionalProperties`, recursive `$defs`/`$ref`, structured `anyOf` unions, and **4 / 4** unsupported `oneOf`/`allOf`/`not`/unresolved `$ref` cases explicitly marked inconclusive via `TSD110`), alongside bidirectional differential witness checks against `jsonschema.Draft202012Validator` as an independent standards reference oracle. Broader validation against arbitrary external schemas remains under evaluation.
 
 Reproduce locally:
 
@@ -240,7 +240,28 @@ Compare a released baseline against a PR candidate explicitly in `input` (caller
 ```bash
 toolschema-doctor diff v1_tools.json v2_tools.json --direction input --on-inconclusive fail
 toolschema-doctor diff v1_tools.json v2_tools.json --direction output --format github --strict
+toolschema-doctor diff v1_tools.json v2_tools.json --format sarif > changes.sarif
 ```
+
+#### What if a payment tool adds `refunded`?
+
+An old caller sends `{"amount": 12, "status": "paid"}`. The new version still accepts it.
+But what happens when that caller gets back `{"amount": 12.50, "status": "refunded"}`?
+It expects whole dollars and only knows about `pending` and `paid`.
+
+Run both checks from the repo root. Keep the files in the same order.
+The CLI compares the same `inputSchema` in both runs. The direction tells it
+whether the tool accepts those values or returns them.
+
+```sh
+toolschema-doctor diff examples/payment-before.json examples/payment-after.json --direction input
+toolschema-doctor diff examples/payment-before.json examples/payment-after.json --direction output
+```
+
+| Change | Input (exit 0) | Output (exit 1) |
+| --- | --- | --- |
+| `amount` changes from `integer` to `number` | Every integer still works | `TSD104` flags the new possibility of fractional dollars |
+| `status` adds `refunded` | Both original values still work | `TSD105` flags a value the caller may not handle |
 
 ### 5. Analyze cross-provider migration readiness & replay traces (`migrate`)
 
@@ -290,3 +311,8 @@ GitHub Actions workflow step:
     paths: tools/
     targets: openai-strict,gemini
 ```
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the 5-minute setup (Windows/macOS/Linux), module overview, and starter walkthrough, or browse open [`good first issue`](https://github.com/anjalisrgi/toolschema-doctor/labels/good%20first%20issue) tasks.
+
