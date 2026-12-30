@@ -240,6 +240,7 @@ Compare a released baseline against a PR candidate explicitly in `input` (caller
 ```bash
 toolschema-doctor diff v1_tools.json v2_tools.json --direction input --on-inconclusive fail
 toolschema-doctor diff v1_tools.json v2_tools.json --direction output --format github --strict
+toolschema-doctor diff v1_tools.json v2_tools.json --format sarif > changes.sarif
 ```
 
 #### What if a payment tool adds `refunded`?

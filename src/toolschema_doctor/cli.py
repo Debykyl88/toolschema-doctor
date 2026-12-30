@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from toolschema_doctor.checker import audit_tools
 from toolschema_doctor.diff import SchemaDiffReport, diff_tools
@@ -21,6 +23,7 @@ from toolschema_doctor.models import (
     DEFAULT_MAX_TOOL_TOKENS,
     DEFAULT_MAX_TOTAL_TOKENS,
     AuditReport,
+    _sarif_document,
 )
 from toolschema_doctor.normalizer import normalize_tool
 
@@ -130,6 +133,43 @@ def _format_diff_github(report: SchemaDiffReport) -> str:
     return "\n".join(lines) if lines else "toolschema-doctor diff: no contract regressions."
 
 
+def _diff_location(source: str) -> dict[str, Any]:
+    """Turn the loader's indexed JSON or Python source label into a file location."""
+    line = 1
+    if match := re.fullmatch(r"(.+\.py):(\d+)", source):
+        source, line = match[1], int(match[2])
+    else:
+        # JSON arrays and nested provider wrappers append [i] or #tools[i][j].
+        source = re.sub(r"(?:#\w+\[\d+\])*\[\d+\]$", "", source)
+    path = Path(source)
+    uri = path.as_uri() if path.is_absolute() else quote(path.as_posix())
+    return {"physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": line}}}
+
+
+def _format_diff_sarif(report: SchemaDiffReport, sources: dict[str, str]) -> dict[str, Any]:
+    levels = {"breaking": "error", "warning": "warning", "info": "note"}
+    rules = {change.code: {"id": change.code} for change in report.changes}
+    results = [
+        {
+            "ruleId": ch.code,
+            "level": levels[ch.severity],
+            "message": {
+                "text": f"[{report.direction}] {ch.tool_name} ({ch.json_path}): {ch.message}"
+            },
+            "properties": {
+                "direction": report.direction,
+                "tool_name": ch.tool_name,
+                "json_path": ch.json_path,
+            },
+            "locations": [_diff_location(sources[ch.tool_name])],
+        }
+        for ch in report.changes
+    ]
+    document = _sarif_document(rules, results)
+    document["runs"][0]["properties"] = {"direction": report.direction}
+    return document
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point for the ``toolschema-doctor`` CLI."""
     parser = argparse.ArgumentParser(
@@ -194,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_diff.add_argument(
         "--format",
-        choices=("text", "json", "github"),
+        choices=("text", "json", "github", "sarif"),
         default="text",
         help="Output format.",
     )
@@ -326,6 +366,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(diff_report.to_dict(), indent=2))
         elif args.format == "github":
             print(_format_diff_github(diff_report))
+        elif args.format == "sarif":
+            # Prefer the candidate source, falling back to the baseline for removed tools.
+            sources = {t.name: t.source for t in (*base_tools, *cand_tools)}
+            print(json.dumps(_format_diff_sarif(diff_report, sources), indent=2))
         else:
             print(_format_diff_text(diff_report))
         return diff_report.exit_code(strict=args.strict, on_inconclusive=args.on_inconclusive)
