@@ -353,6 +353,25 @@ def test_cli_diff_direction_output_and_json_summary(tmp_path: Path, capsys) -> N
     assert {"TSD103", "TSD104", "TSD105"}.issubset(codes)
 
 
+def test_payment_examples_in_both_directions(capsys) -> None:
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    before = str(examples / "payment-before.json")
+    after = str(examples / "payment-after.json")
+
+    assert main(["diff", before, after, "--direction", "input"]) == 0
+    assert main(["diff", before, before, "--direction", "output"]) == 0
+    capsys.readouterr()
+
+    assert main(["diff", before, after, "--direction", "output", "--format", "json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["summary"]["breaking"] == 2
+    breaking = [c for c in report["changes"] if c["severity"] == "breaking"]
+    assert {(c["code"], c["json_path"]) for c in breaking} == {
+        ("TSD104", "$.properties.amount.type"),
+        ("TSD105", "$.properties.status.enum"),
+    }
+
+
 def test_enum_added_to_unrestricted_string() -> None:
     old_schema = {"type": "object", "properties": {"mode": {"type": "string"}}}
     new_schema = {
